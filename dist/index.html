@@ -21,30 +21,27 @@
 <div id="conversejs-bg"></div>
 <script>
 // access the pre-bundled global API functions
-const { invoke } = window.__TAURI__.tauri;
-const { getClient, ResponseType, Body } = window.__TAURI__.http;
+const { invoke } = window.__TAURI__.core;
 const tauriFetch = window.__TAURI__.http.fetch;
 
 const realFetch = window.fetch;
 
-// this is clearly not a complete fetch implementation
-// but it's enough for the omemo downloadFile() function...
-window.fetch = async function (url) {
+// Send remote requests through Rust, so that they aren't subject to CORS.
+// Everything else must use the real fetch. That includes Tauri's own IPC, which
+// is sent with window.fetch to ipc://localhost (https://ipc.localhost on Windows).
+window.fetch = function (input, init) {
+    const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+    const isRemote =
+        url.protocol === "https:" && url.hostname !== "ipc.localhost" && url.origin !== window.location.origin;
+
+    if (!isRemote) {
+        return realFetch(input, init);
+    }
     console.log("fetching url: " + url);
-
-    const client = await getClient();
-    let response = await await client.get(url, {
-        timeout: 30,
-        responseType: ResponseType.Binary,
-    });
-
-    let data = new Uint8Array(response.data).buffer;
-
-    response.arrayBuffer = async function () {
-        return data;
-    };
-
-    return response;
+    // The empty Origin header tells the HTTP plugin not to send one
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.set("Origin", "");
+    return tauriFetch(input, { ...init, headers, connectTimeout: 30000 });
 };
 
 // this is clearly not a complete XMLHttpRequest implementation
@@ -130,38 +127,17 @@ cXMLHttpRequest.prototype.send = function (vData) {
     */
 
     (async function () {
-        let response = null;
-
-        if (realThis._method == "PUT") {
-            const filePromise = new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = function (e) {
-                    resolve(reader.result);
-                };
-                reader.readAsArrayBuffer(vData);
-            });
-
-            let buffer = await filePromise;
-
-            const client = await getClient();
-            response = await await client.put(realThis._url, Body.bytes(buffer), {
-                timeout: 30,
-                responseType: ResponseType.Text,
-                headers: realThis._headers,
-            });
-        } else if (realThis._method == "GET") {
-            const client = await getClient();
-            response = await await client.get(realThis._url, {
-                timeout: 30,
-                responseType: ResponseType.Text,
-                headers: realThis._headers,
-            });
-        }
+        const response = await window.fetch(realThis._url, {
+            method: realThis._method,
+            headers: realThis._headers,
+            body: vData,
+        });
+        const text = await response.text();
 
         realThis.status = response.status;
         realThis.readyState = XMLHttpRequest.DONE;
-        realThis.responseText = response.data;
-        realThis.response = response.data;
+        realThis.responseText = text;
+        realThis.response = text;
 
         if (realThis.onreadystatechange !== undefined) {
             realThis.onreadystatechange();

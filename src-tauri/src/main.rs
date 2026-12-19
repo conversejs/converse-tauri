@@ -6,7 +6,9 @@
 use once_cell::sync::OnceCell;
 use std::sync::Arc;
 use tauri::{
-    CustomMenuItem, Manager, SystemTray, SystemTrayEvent, SystemTrayMenu, SystemTrayMenuItem,
+    menu::{MenuBuilder, MenuEvent},
+    tray::TrayIconBuilder,
+    App, AppHandle, Manager,
 };
 use tokio::net::TcpListener;
 use xmpp_proxy::{
@@ -41,6 +43,37 @@ async fn start_proxy() -> Result<u16, std::io::Error> {
     Ok(port)
 }
 
+fn create_tray(app: &App) -> tauri::Result<()> {
+    let menu = MenuBuilder::new(app)
+        .text("show", "Show")
+        .separator()
+        .text("hide", "Hide")
+        .separator()
+        .text("quit", "Quit")
+        .build()?;
+    TrayIconBuilder::new()
+        .icon_templated(tauri::include_image!("icons/icon.png"))
+        .menu(&menu)
+        .on_menu_event(on_tray_menu_event)
+        .build(app)?;
+    Ok(())
+}
+
+fn on_tray_menu_event(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        "quit" => app.exit(0),
+        "hide" => {
+            let window = app.get_webview_window("main").unwrap();
+            window.hide().unwrap();
+        }
+        "show" => {
+            let window = app.get_webview_window("main").unwrap();
+            window.show().unwrap();
+        }
+        _ => {}
+    }
+}
+
 fn main() {
     tauri::async_runtime::spawn(async {
         PROXY_PORT
@@ -51,64 +84,19 @@ fn main() {
             )
             .expect("this is the only place that calls set");
     });
-    let tray_menu = SystemTrayMenu::new()
-        .add_item(CustomMenuItem::new("show".to_string(), "Show"))
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(CustomMenuItem::new("hide".to_string(), "Hide"))
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(CustomMenuItem::new("quit".to_string(), "Quit"));
-    let system_tray = SystemTray::new().with_menu(tray_menu);
     tauri::Builder::default()
+        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            create_tray(app)?;
             #[cfg(debug_assertions)] // only include this code on debug builds
             {
-                let window = app.get_window("main").unwrap();
+                let window = app.get_webview_window("main").unwrap();
                 window.open_devtools();
                 window.close_devtools();
             }
             Ok(())
-        })
-        .system_tray(system_tray)
-        .on_system_tray_event(|app, event| match event {
-            SystemTrayEvent::LeftClick {
-                position: _,
-                size: _,
-                ..
-            } => {
-                println!("system tray received a left click");
-                // doesn't seem to work
-            }
-            SystemTrayEvent::RightClick {
-                position: _,
-                size: _,
-                ..
-            } => {
-                println!("system tray received a right click");
-                // doesn't seem to work
-            }
-            SystemTrayEvent::DoubleClick {
-                position: _,
-                size: _,
-                ..
-            } => {
-                println!("system tray received a double click");
-                // doesn't seem to work
-            }
-            SystemTrayEvent::MenuItemClick { id, .. } => match id.as_str() {
-                "quit" => {
-                    std::process::exit(0);
-                }
-                "hide" => {
-                    let window = app.get_window("main").unwrap();
-                    window.hide().unwrap();
-                }
-                "show" => {
-                    let window = app.get_window("main").unwrap();
-                    window.show().unwrap();
-                }
-                _ => {}
-            },
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![proxy_port])
         .run(tauri::generate_context!())
