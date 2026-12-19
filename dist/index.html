@@ -10,16 +10,12 @@
     <link rel="shortcut icon" type="image/ico" href="./dist/favicon.ico"/>
     <link rel="manifest" href="./manifest.json">
     <link type="text/css" rel="stylesheet" media="screen" href="./dist/converse.min.css" />
-    <!--
-    uncomment this to disable omemo
-    -->
-    <script src="./3rdparty/libsignal-protocol.min.js"></script>
-    <script src="./dist/converse.min.js"></script>
+    <script type="module" src="./dist/converse.min.js"></script>
 </head>
 <body class="converse-fullscreen">
 <noscript>You need to enable JavaScript to run the Converse.js chat app.</noscript>
 <div id="conversejs-bg"></div>
-<script>
+<script type="module">
 // access the pre-bundled global API functions
 const { invoke } = window.__TAURI__.core;
 const tauriFetch = window.__TAURI__.http.fetch;
@@ -192,6 +188,24 @@ converse.plugins.add("converse-desktop-credentials", {
     },
 });
 
+// Converse only renders media on pages served from http(s): or file:, but on Linux
+// and macOS this page is served from tauri:. Without this, images, audio and video
+// (including OMEMO encrypted files) are only shown as URLs.
+converse.plugins.add("converse-desktop-media", {
+    initialize() {
+        const { api } = this._converse;
+
+        api.listen.on("beforeMessageBodyTransformed", (texture) => {
+            const render_media = api.settings.get("render_media") === true;
+            // These are only undefined if Converse leaves the choice to the settings.
+            // They're false when the user has hidden the media.
+            texture.show_images ??= render_media;
+            texture.embed_audio ??= render_media;
+            texture.embed_videos ??= render_media;
+        });
+    },
+});
+
 const { login, password } = getCredentials();
 console.log("login: " + login);
 
@@ -217,7 +231,7 @@ invoke("proxy_port")
                 //loglevel: 'debug',
                 muc_respect_autojoin: true,
                 muc_show_logs_before_join: true,
-                whitelisted_plugins: ["converse-desktop-credentials"],
+                whitelisted_plugins: ["converse-desktop-credentials", "converse-desktop-media"],
             })
             .catch((reason) => {
                 document.body.innerText = "error starting converse: " + reason;
