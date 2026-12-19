@@ -203,8 +203,9 @@ converse.plugins.add("converse-desktop-credentials", {
 
         api.listen.on("afterResourceBinding", () => {
             console.log("converse-desktop-credentials - afterResourceBinding");
-            if (_converse.connection.pass) {
-                addCredentials(_converse.bare_jid, _converse.connection.pass);
+            const { pass } = api.connection.get();
+            if (pass) {
+                addCredentials(_converse.session.get("bare_jid"), pass);
             }
         });
 
