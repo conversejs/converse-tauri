@@ -1,6 +1,6 @@
 [package]
 name = "converse-tauri"
-version = "10.1.6"
+version = "14.0.1"
 description = "Converse Tauri"
 authors = ["moparisthebest <admin@moparisthebest.com>"]
 license = "AGPL-3.0-or-later"
